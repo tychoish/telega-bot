@@ -3,7 +3,7 @@
 ;; Author: sam kleinman <sam@tychoish.com>
 ;; Maintainer: sam kleinman <sam@tychoish.com>
 ;; Version: 0.1.0
-;; Package-Requires: ((emacs "29.1") (telega-bot "0.1.0") (alert "1.2"))
+;; Package-Requires: ((emacs "29.1") (alert "1.2"))
 ;; Keywords: comm, tools, telegram, alert
 ;; URL: https://github.com/tychoish/telega-bot
 
@@ -224,4 +224,7 @@ TITLE, SEVERITY, and CATEGORY pass through to `alert'."
          :data (when targets (list :targets targets))))
 
 (provide 'telega-bot-alert)
+;; Local Variables:
+;; package-lint-main-file: "telega-bot.el"
+;; End:
 ;;; telega-bot-alert.el ends here
