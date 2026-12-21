@@ -26,19 +26,25 @@
   - [[#interactive-yesno-prompts][Interactive Yes/No Prompts]]
   - [[#multi-step-conversation-fsm][Multi-Step Conversation FSM]]
   - [[#alertel-backend-integration][Alert.el Backend Integration]]
+  - [[#emacs-and-agent-shell-routes][Emacs & Agent-Shell Routes]]
 - [[#api-reference][API Reference]]
+  - [[#telega-bot-create][telega-bot-create]]
   - [[#make-telega-bot][make-telega-bot]]
   - [[#telega-bot-register-handler][telega-bot-register-handler]]
   - [[#telega-bot-activate][telega-bot-activate]]
   - [[#telega-bot-deactivate][telega-bot-deactivate]]
   - [[#telega-bot-send-response][telega-bot-send-response]]
+  - [[#telega-bot-send-long-response][telega-bot-send-long-response]]
   - [[#telega-bot-send-keyboard][telega-bot-send-keyboard]]
   - [[#telega-bot-ask-yes-or-no][telega-bot-ask-yes-or-no]]
   - [[#telega-bot-set-state][telega-bot-set-state]]
   - [[#telega-bot-get-state][telega-bot-get-state]]
   - [[#telega-bot-clear-state][telega-bot-clear-state]]
   - [[#telega-bot-alert-register-target][telega-bot-alert-register-target]]
+  - [[#telega-bot-alert-install-rule][telega-bot-alert-install-rule]]
   - [[#telega-bot-alert][telega-bot-alert]]
+  - [[#telega-bot-emacs-register-routes][telega-bot-emacs-register-routes]]
+  - [[#telega-bot-agent-register-routes][telega-bot-agent-register-routes]]
 - [[#related-packages][Related Packages]]
 - [[#license][License]]
 
@@ -239,12 +245,50 @@ Track per-user, per-chat conversation states across multiple messages:
  :bot 'MyBot
  :chat-id 987654321)
 
+;; Forward builder compilation alerts to Telegram while keeping desktop alerts
+(telega-bot-alert-install-rule :category 'builder :continue t)
+
 ;; Send via alert.el style
 (alert "Deploy completed successfully" :style 'telega-bot :title "Deploy")
 
 ;; Or directly via telega-bot-alert
 (telega-bot-alert "Database backup finished" :title "Backup" :targets '("ops"))
 #+END_SRC
+
+** Emacs & Agent-Shell Routes
+:PROPERTIES:
+:CUSTOM_ID: emacs-and-agent-shell-routes
+:END:
+
+Remote-control route modules require a bot with a non-empty ~:allowed-users~ or ~:allowed-chats~ allowlist and fail closed when unconfigured.  Use ~:transport 'bot-api~ to host the bot directly inside an interactive Emacs session alongside personal ~telega~.
+
+#+BEGIN_SRC emacs-lisp
+(require 'telega-bot)
+(require 'telega-bot-emacs)
+(require 'telega-bot-agent)
+
+(defvar my-remote-bot
+  (telega-bot-create
+   :name "EmacsRemote"
+   :token (getenv "TELEGRAM_BOT_TOKEN")
+   :transport 'bot-api
+   :allowed-users '(123456789)
+   :require-auth t))
+
+;; Optional curated commands for /cmd
+(setq telega-bot-emacs-command-alist
+      '((:command save-buffers-kill-terminal :category "session" :confirm t)))
+
+(telega-bot-emacs-register-routes my-remote-bot)
+(telega-bot-agent-register-routes my-remote-bot)
+(telega-bot-agent-register-hitl-target :bot my-remote-bot :chat-id 123456789)
+(telega-bot-activate my-remote-bot)
+#+END_SRC
+
+Available modules and routes:
+- ~telega-bot-context~: TTL-scoped per-~(user-id . chat-id)~ context (~repo~, ~project~, ~buffer~, ~shell~), bounded <= 64-byte callback tokens, and ~telega-bot-with-headless-guard~ (~inhibit-interaction t~).
+- ~telega-bot-emacs~: ~/ctx~, ~/repo~ (~/repos~), ~/save~, ~/cmd~ (~/cmds~), ~/build~ (including ~/build tail~), and ~/elpaish~.
+- ~telega-bot-agent~: ~/shells~ (~/sh~), ~/ask~, ~/steer~ (~/interject~), ~/queue~ (~/q~), ~/pipe~, ~/done~, ~/hitl~, reply-to-message routing, ASQ completion pushback, and ~hitl~ / ~agent-shell-ask~ synchronization.
 
 * API Reference
 :PROPERTIES:
@@ -253,18 +297,31 @@ Track per-user, per-chat conversation states across multiple messages:
 
 | Symbol / Command                                                | Kind     | Description                                                          |
 |-----------------------------------------------------------------+----------+----------------------------------------------------------------------|
+| [[#telega-bot-create][~telega-bot-create~]]                               | Function | Create and register a new telega or Bot HTTP API bot instance        |
 | [[#make-telega-bot][~make-telega-bot~]]                               | Function | Create and register a new telega bot instance                        |
 | [[#telega-bot-register-handler][~telega-bot-register-handler~]]           | Macro    | Declarative handler registration for commands, callbacks, and states |
 | [[#telega-bot-activate][~telega-bot-activate~]]                           | Function | Activate a bot and start listening to updates                        |
 | [[#telega-bot-deactivate][~telega-bot-deactivate~]]                       | Function | Deactivate a bot instance                                            |
 | [[#telega-bot-send-response][~telega-bot-send-response~]]                   | Function | Send a reply within an active handler execution context              |
+| [[#telega-bot-send-long-response][~telega-bot-send-long-response~]]         | Function | Deliver long text by chunking <= 4096 chars or document upload       |
 | [[#telega-bot-send-keyboard][~telega-bot-send-keyboard~]]                   | Function | Send an inline keyboard reply within an active context               |
 | [[#telega-bot-ask-yes-or-no][~telega-bot-ask-yes-or-no~]]                   | Function | Send a confirmation prompt with Yes and No callback buttons          |
 | [[#telega-bot-set-state][~telega-bot-set-state~]]                           | Function | Transition the sender to an FSM conversation state                   |
 | [[#telega-bot-get-state][~telega-bot-get-state~]]                           | Function | Query current conversation state for a user/chat pair                |
 | [[#telega-bot-clear-state][~telega-bot-clear-state~]]                       | Function | Clear active conversation state for a user/chat pair                 |
 | [[#telega-bot-alert-register-target][~telega-bot-alert-register-target~]]       | Function | Register a named delivery target for alert.el notifications          |
+| [[#telega-bot-alert-install-rule][~telega-bot-alert-install-rule~]]           | Function | Install an ~alert-add-rule~ forwarding alerts to ~telega-bot~        |
 | [[#telega-bot-alert][~telega-bot-alert~]]                                   | Function | Dispatch an alert directly to telega-bot delivery targets            |
+| [[#telega-bot-emacs-register-routes][~telega-bot-emacs-register-routes~]]       | Function | Register headless-safe Emacs control commands on an allowlisted bot  |
+| [[#telega-bot-agent-register-routes][~telega-bot-agent-register-routes~]]       | Function | Register ~agent-shell~, ASQ, and HITL bridge routes on a bot         |
+
+** telega-bot-create
+:PROPERTIES:
+:CUSTOM_ID: telega-bot-create
+:END:
+
+Create a new ~telega-bot~ structure and register it in ~telega-bot-registry~.
+Key arguments: ~:name~, ~:token~, ~:transport~ (~'tdlib~ or ~'bot-api~), ~:allowed-users~, ~:allowed-chats~, ~:require-auth~, ~:fallback~, and ~:active~.
 
 ** make-telega-bot
 :PROPERTIES:
@@ -305,7 +362,14 @@ Deactivate ~BOT-OR-NAME~ and cease processing events.
 :CUSTOM_ID: telega-bot-send-response
 :END:
 
-Send text message response to the current incoming chat or specified ~:chat-id~.
+Send text message response to the current incoming chat or specified ~:chat-id~, automatically chunking messages longer than 4096 characters.
+
+** telega-bot-send-long-response
+:PROPERTIES:
+:CUSTOM_ID: telega-bot-send-long-response
+:END:
+
+Deliver long text by splitting at paragraph/line/word boundaries (preserving Markdown code fences) or uploading as a temporary document above ~telega-bot-document-threshold~.
 
 ** telega-bot-send-keyboard
 :PROPERTIES:
@@ -349,12 +413,33 @@ Remove the active conversation state for a user and chat.
 
 Register an alert target under ~NAME~ for ~BOT~ delivering to ~CHAT-ID~ and optional ~THREAD-ID~.
 
+** telega-bot-alert-install-rule
+:PROPERTIES:
+:CUSTOM_ID: telega-bot-alert-install-rule
+:END:
+
+Install an ~alert-add-rule~ matching ~:category~, ~:severity~, ~:status~, or ~:predicate~ and forwarding to ~telega-bot~ (default ~:continue t~ preserves desktop alerts).
+
 ** telega-bot-alert
 :PROPERTIES:
 :CUSTOM_ID: telega-bot-alert
 :END:
 
 Deliver a notification message via ~alert.el~ using the ~telega-bot~ style, optionally targeting a specific subset of registered targets.
+
+** telega-bot-emacs-register-routes
+:PROPERTIES:
+:CUSTOM_ID: telega-bot-emacs-register-routes
+:END:
+
+Register ~/ctx~, ~/repo~, ~/save~, ~/cmd~, ~/build~, and ~/elpaish~ on an allowlisted bot.
+
+** telega-bot-agent-register-routes
+:PROPERTIES:
+:CUSTOM_ID: telega-bot-agent-register-routes
+:END:
+
+Register ~/shells~, ~/ask~, ~/steer~, ~/queue~, ~/pipe~, ~/done~, ~/hitl~, reply routing, ASQ completion hooks, and HITL hooks on an allowlisted bot.
 
 * Related Packages
 :PROPERTIES:
